@@ -27,7 +27,7 @@ impl Asterisk {
                 format!("<strong>{}</strong>", self.content)
             },
             _ => {
-                *i += 23;
+                *i += 20;
                 format!("<strong><em>{}</em></strong>", self.content)
             }
         }
@@ -65,10 +65,60 @@ struct Link {
     content: String,
     link: String,
     p_first: usize,
-    b_first: usize,
     action: u8, //LINK CONSTANT INTERPRETER
-    exist: bool
+    exist: bool,
+    content_index: usize,
+    ast_track: Asterisk
 }
+struct CommonLink {
+    content: String,
+    first_char_index: usize,
+    confirm_link: bool,
+    is_legacy: bool
+}
+
+impl CommonLink {
+    fn init() -> Self {
+        Self { content: String::new(),
+            first_char_index: usize::MAX,
+            confirm_link: false,
+            is_legacy: false
+        }
+    }
+    fn reset(&mut self) {
+        self.content.clear();
+        self.first_char_index = usize::MAX;
+        self.confirm_link = false;
+        self.is_legacy = false;
+    }
+}
+
+impl Link {
+    fn init() -> Self {
+        Self {
+            content: String::new(), 
+            link: String::new(),
+            p_first: usize::MAX,
+            action: LINK_CONTENT_READ,
+            exist: false,
+            content_index: usize::MAX,
+            ast_track: Asterisk::init()
+        }
+    }
+    fn reset(&mut self) {
+        self.content.clear();
+        self.link.clear();
+        self.p_first = usize::MAX;
+        self.action = LINK_CONTENT_READ;
+        self.exist = false;
+        self.content_index = usize::MAX;
+        self.ast_track.reset();
+    }
+    fn inner_html(&mut self) -> String {
+        format!("<a href=\"{}\">{}</a>", self.link, self.content)
+    }
+}
+
 #[derive(Clone, PartialEq)]
 enum HtmlAction {
     Header(u8), // u8 is the header size like h1, h2, etc
@@ -119,6 +169,7 @@ fn asterisk_handler(i: &mut usize, v: char, cache_word: &mut String, ast_track: 
             if ast_track.first_count == ast_track.end_count {
                 *cache_word = cache_word.chars().take(ast_track.first_ast_pos).collect::<String>();
                 cache_word.push_str(ast_track.convert_inner_html(i).as_str());
+                // println!("{}: {}", i, cache_word);
                 ast_track.reset();
                 *do_push = false;
             }
@@ -139,25 +190,83 @@ fn asterisk_handler(i: &mut usize, v: char, cache_word: &mut String, ast_track: 
 //########################################################################
 //########################################################################
 
-fn html_check(current_action: &mut HtmlAction, cache_word: &mut String, ast_track: &mut Asterisk) {
+fn link_handler(i: &mut usize, v: char, cache_word: &mut String, link_track: &mut Link, do_push: &mut bool) {
+    match v {
+        '[' => {
+            link_track.exist = true;
+            link_track.content_index = 1;
+            link_track.p_first = *i-1;
+            link_track.action = LINK_CONTENT_READ;
+        },
+        ']' => {
+            if link_track.exist {
+                link_track.action = LINK_CONTENT_READ_END;
+            }
+        },
+        '(' => {
+            if link_track.exist {
+                link_track.action = LINK_READ_LINK;   
+            }
+        },
+        ')' => {
+            if link_track.exist {
+                *cache_word = cache_word.chars().take(link_track.p_first).collect::<String>();
+                cache_word.push_str(link_track.inner_html().as_str());
+                *i += 11;
+                link_track.reset();
+                *do_push = false;
+                
+            }
+        },
+        _ => {
+            if link_track.exist {
+                match link_track.action {
+                    LINK_CONTENT_READ => {
+                        let mut do_push = true;
+                        let content_index_old = link_track.content_index;
+                        asterisk_handler(&mut link_track.content_index, v, &mut link_track.content, &mut link_track.ast_track, &mut do_push);
+                        *i += link_track.content_index - content_index_old;
+                        
+                        if do_push {
+                            link_track.content.push(v);
+                        }
+                        link_track.content_index += 1;
+                    },
+                    LINK_READ_LINK => {
+                        link_track.link.push(v);
+                    },
+                    _ => ()
+                }
+            }
+        }
+    }
+}
+
+//########################################################################
+//########################################################################
+//########################################################################
+
+fn html_check(current_action: &mut HtmlAction, cache_word: &mut String, ast_track: &mut Asterisk, i: &mut usize) {
     match cache_word.as_str() {
         // i know there's a better way to do this but
         // i'm tired lowk
-        "# " => {*current_action = HtmlAction::Header(1); cache_word.clear();},
-        "## " => {*current_action = HtmlAction::Header(2); cache_word.clear();},
-        "### " => {*current_action = HtmlAction::Header(3); cache_word.clear();},
-        "- " => {*current_action = HtmlAction::UnorderedLists(1); cache_word.clear();},
-        "    - " => {*current_action = HtmlAction::UnorderedLists(2); cache_word.clear();},
-        "        - " => {*current_action = HtmlAction::UnorderedLists(3); cache_word.clear();},
-        "* " => {*current_action = HtmlAction::UnorderedLists(1); ast_track.reset(); cache_word.clear();},
-        "    * " => {*current_action = HtmlAction::UnorderedLists(2); ast_track.reset(); cache_word.clear();},
-        "        * " => {*current_action = HtmlAction::UnorderedLists(3); ast_track.reset(); cache_word.clear();},
+        "# " => {*current_action = HtmlAction::Header(1); cache_word.clear(); *i-=2;},
+        "## " => {*current_action = HtmlAction::Header(2); cache_word.clear(); *i-=3;},
+        "### " => {*current_action = HtmlAction::Header(3); cache_word.clear(); *i-=4;},
+        "- " => {*current_action = HtmlAction::UnorderedLists(1); cache_word.clear(); *i-=2;},
+        "    - " => {*current_action = HtmlAction::UnorderedLists(2); cache_word.clear(); *i-=6;},
+        "        - " => {*current_action = HtmlAction::UnorderedLists(3); cache_word.clear(); *i-=10;},
+        "* " => {*current_action = HtmlAction::UnorderedLists(1); ast_track.reset(); cache_word.clear(); *i-=2;},
+        "    * " => {*current_action = HtmlAction::UnorderedLists(2); ast_track.reset(); cache_word.clear(); *i-=6;},
+        "        * " => {*current_action = HtmlAction::UnorderedLists(3); ast_track.reset(); cache_word.clear(); *i-=10;},
         _ => {
             if cache_word.contains('.') {
-                if cache_word.split_once('.').unwrap().0.chars().all(|x| x.is_ascii_digit()) {
+                let num = String::from(cache_word.split_once('.').unwrap().0);
+                if num.chars().all(|x| x.is_ascii_digit()) && num.len() != 0 {
                     *current_action = HtmlAction::OrderedLists;
                     cache_word.clear();
                     ast_track.reset();
+                    *i -= num.len() + 2;
                 }
             }
         }
@@ -192,9 +301,12 @@ pub fn convert_inner_html(input: &str) -> Result<String, String> {
     let mut cache_word = String::new();
     let mut current_action: HtmlAction = HtmlAction::Paragraph; //default
     let mut ast_track = Asterisk::init();
+    let mut link_track = Link::init();
+    let mut common_link_track = CommonLink::init();
     
     // let mut ignore_char = false;
     let mut i: usize = 1;
+    // println!("{}",  html_escape(input));
     for v in html_escape(input).chars() {
         if v == '\r' {continue;}
         if v == '\n' {
@@ -202,13 +314,29 @@ pub fn convert_inner_html(input: &str) -> Result<String, String> {
         } else {
             let mut do_push = true;
             if cache_word.chars().last().unwrap_or(' ') != '\\' {
-                asterisk_handler(&mut i, v, &mut cache_word, &mut ast_track, &mut do_push);
-            }
+                if !link_track.exist {
+                    asterisk_handler(&mut i, v, &mut cache_word, &mut ast_track, &mut do_push);
+                }
+                
+                link_handler(&mut i, v, &mut cache_word, &mut link_track, &mut do_push);
+            } else {
+                if ast_track.exist {
+                    ast_track.content.pop();
+                    ast_track.content.push(v);
+                }
+                if link_track.exist {
+                    link_track.content.pop();
+                    link_track.content.push(v);
+                }
+                cache_word.pop();
+                //cache word pushed below
+                i -= 1;
+            } 
             if do_push {
                 cache_word.push(v);
             }
             if current_action == HtmlAction::Paragraph {
-                html_check(&mut current_action, &mut cache_word, &mut ast_track);
+                html_check(&mut current_action, &mut cache_word, &mut ast_track, &mut i);
             }
         }
         i += 1;

@@ -13,9 +13,85 @@ struct Asterisk {
     end_count: u8,
     first_ast_pos: usize,
     content: String,
+    exist: bool,
+    link_track: Link,
+    content_index: usize
+}
+struct AsteriskOnce {
+    first_count: u8,
+    end_count: u8,
+    first_ast_pos: usize,
+    content: String,
+    exist: bool,
+}
+struct Backtick {
+    count: u8,
+    last: usize,
+    content: String,
     exist: bool
 }
+/* enum LinkAction {
+    ContentRead, // (...)
+    EndContentRead, // ) <--
+    LinkRead // [...]
+} */
+// FUCK ENUM I'M USING CONSTANT INTERPRETER
+struct Link {
+    content: String,
+    link: String,
+    p_first: usize,
+    action: u8, //LINK CONSTANT INTERPRETER
+    exist: bool,
+    ast_track: AsteriskOnce,
+    content_index: usize
+}
+struct CommonLink {
+    content: String,
+    first_char_index: usize,
+    confirm_link: bool,
+    is_legacy: bool,
+    potential_level: u8
+}
 impl Asterisk {
+    fn convert_inner_html(&self, i: &mut usize) -> String {
+        match self.first_count {
+            1 => {
+                *i += 7;
+                format!("<em>{}</em>", self.content)
+            },
+            2 => {
+                *i += 13;
+                format!("<strong>{}</strong>", self.content)
+            },
+            _ => {
+                *i += 20;
+                format!("<strong><em>{}</em></strong>", self.content)
+            }
+        }
+    }
+    fn reset(&mut self) {
+        self.content.clear();
+        self.first_ast_pos = usize::MAX;
+        self.first_count = 0;
+        self.end_count = 0;
+        self.exist = false;
+        self.link_track.reset();
+        self.content_index = 1;
+    }
+    fn init() -> Self {
+        Self {
+            first_count: 0,
+            end_count: 0,
+            first_ast_pos: usize::MAX,
+            content: String::new(),
+            exist: false,
+            link_track: Link::init(),
+            content_index: 1
+        }
+    }
+}
+
+impl AsteriskOnce {
     fn convert_inner_html(&self, i: &mut usize) -> String {
         match self.first_count {
             1 => {
@@ -49,40 +125,15 @@ impl Asterisk {
         }
     }
 }
-struct Backtick {
-    count: u8,
-    last: usize,
-    content: String,
-    exist: bool
-}
-/* enum LinkAction {
-    ContentRead, // (...)
-    EndContentRead, // ) <--
-    LinkRead // [...]
-} */
-// FUCK ENUM I'M USING CONSTANT INTERPRETER
-struct Link {
-    content: String,
-    link: String,
-    p_first: usize,
-    action: u8, //LINK CONSTANT INTERPRETER
-    exist: bool,
-    content_index: usize,
-    ast_track: Asterisk
-}
-struct CommonLink {
-    content: String,
-    first_char_index: usize,
-    confirm_link: bool,
-    is_legacy: bool
-}
+
 
 impl CommonLink {
     fn init() -> Self {
         Self { content: String::new(),
             first_char_index: usize::MAX,
             confirm_link: false,
-            is_legacy: false
+            is_legacy: false,
+            potential_level: 0
         }
     }
     fn reset(&mut self) {
@@ -90,6 +141,7 @@ impl CommonLink {
         self.first_char_index = usize::MAX;
         self.confirm_link = false;
         self.is_legacy = false;
+        self.potential_level = 0;
     }
 }
 
@@ -101,8 +153,8 @@ impl Link {
             p_first: usize::MAX,
             action: LINK_CONTENT_READ,
             exist: false,
-            content_index: usize::MAX,
-            ast_track: Asterisk::init()
+            ast_track: AsteriskOnce::init(),
+            content_index: 1
         }
     }
     fn reset(&mut self) {
@@ -111,8 +163,8 @@ impl Link {
         self.p_first = usize::MAX;
         self.action = LINK_CONTENT_READ;
         self.exist = false;
-        self.content_index = usize::MAX;
         self.ast_track.reset();
+        self.content_index = 1;
     }
     fn inner_html(&mut self) -> String {
         format!("<a href=\"{}\">{}</a>", self.link, self.content)
@@ -162,10 +214,115 @@ enum HtmlAction {
     }
 } */
 
+fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &mut CommonLink, do_push: &mut bool) {
+    if track.confirm_link {
+
+    } else {
+        match track.potential_level {
+            0 => {
+                if v == 'h' { // http
+                    track.first_char_index = *i-1;
+                    track.potential_level +=1;
+                } else if v == '&' { // &lt;
+                    track.first_char_index = *i-1;
+                    track.potential_level += 1;
+                    track.is_legacy = true;
+                }
+            },
+            1 => {
+                if v == 't' {
+                    track.potential_level +=1;
+                } else if v == 'l' && track.is_legacy {
+                    track.potential_level +=1;
+                } else {
+                    track.reset();
+                }
+            },
+            2 => {
+                if v == 't' { // htt, &lt
+                    track.potential_level +=1;
+                } else {
+                    track.reset();
+                }
+            },
+            3 => {
+                if v == 'p'{ // http, &lt;
+                    track.potential_level += 1;
+                } else if v == ';' && track.is_legacy {
+                    track.potential_level +=1;
+                } else {
+                    track.reset();
+                }
+            },
+            4 => {
+                if v == ':' { // http:, https, &lt;h
+                    track.potential_level += 1;
+                } else if v == 'h' && track.is_legacy {
+                    track.potential_level += 1;
+                } else if v == 's' {
+                    // do nothing ;P
+                    // i know that this will make httpsssssss://... works but i don't care no one does that
+                } else {
+                    track.reset();
+                }
+            },
+            5 => {
+                if v == '/' { // http(s):/, &lt;ht
+                    track.potential_level += 1;
+                } else if v == 't' && track.is_legacy {
+                    track.potential_level += 1;
+                } else {
+                    track.reset();
+                }
+            },
+            6 => {
+                if v == '/' { // http(s)://, &lt;htt
+                    track.confirm_link = true;
+                } else if v == 't' && track.is_legacy {
+                    track.potential_level += 1;
+                } else {
+                    track.reset();
+                }
+            },
+            7 => {
+                if v == 'p' && track.is_legacy { // &lt;http
+                    track.potential_level += 1;
+                } else {
+                    track.reset();
+                }
+            },
+            8 => {
+                if v == ':' && track.is_legacy { // &lt;https, &lt;http:
+                    track.potential_level += 1;
+                } else if v == 's' && track.is_legacy {
+                    // do nothing again :PP
+                } else {
+                    track.reset();
+                }
+            },
+            9 => {
+                if v == '/' && track.is_legacy { // &lt;http:/
+                    track.potential_level += 1;
+                } else {
+                    track.reset();
+                }
+            },
+            10 => {
+                if v == '/' && track.is_legacy { // &lt;http://
+                    track.confirm_link = true;
+                } else {
+                    track.reset();
+                }
+            },
+            _ => ()
+        }
+    }
+}
+
 fn asterisk_handler(i: &mut usize, v: char, cache_word: &mut String, ast_track: &mut Asterisk, do_push: &mut bool) {
-    if v == '*' {
+    if v == '*' || v == '_' {
         if ast_track.exist {
-            ast_track.end_count += 1; //continue this
+            ast_track.end_count += 1;
             if ast_track.first_count == ast_track.end_count {
                 *cache_word = cache_word.chars().take(ast_track.first_ast_pos).collect::<String>();
                 cache_word.push_str(ast_track.convert_inner_html(i).as_str());
@@ -181,6 +338,38 @@ fn asterisk_handler(i: &mut usize, v: char, cache_word: &mut String, ast_track: 
         if !ast_track.exist {
             ast_track.exist = true;
         }
+        let mut do_push = true;
+        let content_index_old = ast_track.content_index;
+        link_handler(&mut ast_track.content_index, v, &mut ast_track.content, &mut ast_track.link_track, &mut do_push);
+        *i += ast_track.content_index - content_index_old;
+        println!("ast_handler: {}", ast_track.content);
+        if do_push {
+            ast_track.content.push(v);
+        }
+
+        ast_track.content_index += 1;
+    }
+}
+
+fn asterisk_once_handler(i: &mut usize, v: char, cache_word: &mut String, ast_track: &mut AsteriskOnce, do_push: &mut bool) {
+    if v == '*' || v == '_' {
+        if ast_track.exist {
+            ast_track.end_count += 1;
+            if ast_track.first_count == ast_track.end_count {
+                *cache_word = cache_word.chars().take(ast_track.first_ast_pos).collect::<String>();
+                cache_word.push_str(ast_track.convert_inner_html(i).as_str());
+                ast_track.reset();
+                *do_push = false;
+            }
+        } else {
+            if ast_track.first_count == 0 {ast_track.first_ast_pos = *i - 1}
+            ast_track.first_count += 1;
+        }
+    } else if ast_track.first_count > 0 {
+        if !ast_track.exist {
+            ast_track.exist = true;
+        }
+        println!("ast_once_handler: {}", ast_track.content);
         ast_track.content.push(v);
     }
 }
@@ -194,7 +383,6 @@ fn link_handler(i: &mut usize, v: char, cache_word: &mut String, link_track: &mu
     match v {
         '[' => {
             link_track.exist = true;
-            link_track.content_index = 1;
             link_track.p_first = *i-1;
             link_track.action = LINK_CONTENT_READ;
         },
@@ -224,7 +412,7 @@ fn link_handler(i: &mut usize, v: char, cache_word: &mut String, link_track: &mu
                     LINK_CONTENT_READ => {
                         let mut do_push = true;
                         let content_index_old = link_track.content_index;
-                        asterisk_handler(&mut link_track.content_index, v, &mut link_track.content, &mut link_track.ast_track, &mut do_push);
+                        asterisk_once_handler(&mut link_track.content_index, v, &mut link_track.content, &mut link_track.ast_track, &mut do_push);
                         *i += link_track.content_index - content_index_old;
                         
                         if do_push {
@@ -314,11 +502,16 @@ pub fn convert_inner_html(input: &str) -> Result<String, String> {
         } else {
             let mut do_push = true;
             if cache_word.chars().last().unwrap_or(' ') != '\\' {
+                if ast_track.first_count == 0 {
+                    link_handler(&mut i, v, &mut cache_word, &mut link_track, &mut do_push);
+                }
                 if !link_track.exist {
+                    println!("okay");
                     asterisk_handler(&mut i, v, &mut cache_word, &mut ast_track, &mut do_push);
+                } else {
+                    println!("no, {}", link_track.action);
                 }
                 
-                link_handler(&mut i, v, &mut cache_word, &mut link_track, &mut do_push);
             } else {
                 if ast_track.exist {
                     ast_track.content.pop();

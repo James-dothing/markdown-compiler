@@ -143,6 +143,10 @@ impl CommonLink {
         self.is_legacy = false;
         self.potential_level = 0;
     }
+    fn inner_html(&self, i: &mut usize) -> String {
+        *i += 15 + self.content.chars().count();
+        format!("<a href=\"{}\">{}</a>", self.content, self.content)
+    }
 }
 
 impl Link {
@@ -216,11 +220,65 @@ enum HtmlAction {
 
 fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &mut CommonLink, do_push: &mut bool) {
     if track.confirm_link {
+        if track.is_legacy {
+            match track.potential_level {
+                0 => {
+                    if v == '&' {
+                        track.potential_level += 1;
+                    } else {
+                        track.potential_level = 0;
+                    }
+                    track.content.push(v);
+                },
+                1 => {
+                    if v == 'g' {
+                        track.potential_level += 1;
+                    } else {
+                        track.potential_level = 0;
+                    }
+                    track.content.push(v);
+                },
+                2 => {
+                    if v == 't' {
+                        track.potential_level += 1;
+                    } else {
+                        track.potential_level = 0;
+                    }
+                    track.content.push(v);
+                },
+                3 => {
+                    if v == ';' {
+                        track.content.pop();
+                        track.content.pop();
+                        track.content.pop();
+                        cache_word.pop();
+                        cache_word.pop();
+                        cache_word.pop();
+                        *do_push = false;
+                        *i -= 4;
+                        *cache_word = cache_word.chars().take(track.first_char_index).collect::<String>();
+                        cache_word.push_str(track.inner_html(i).as_str());
+                    } else {
+                        track.potential_level = 0;
+                        track.content.push(v); // ahh almost almost
+                    }
+                },
+                _ => ()
+            }
+        } else if v == ' ' {
+            *cache_word = cache_word.chars().take(track.first_char_index).collect::<String>();
+            cache_word.push_str(track.inner_html(i).as_str());
+            track.reset();
+        } else {
+            track.content.push(v);
+        }
 
     } else {
         match track.potential_level {
             0 => {
                 if v == 'h' { // http
+                    
+                    track.content.push(v);
                     track.first_char_index = *i-1;
                     track.potential_level +=1;
                 } else if v == '&' { // &lt;
@@ -231,6 +289,7 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             1 => {
                 if v == 't' {
+                    track.content.push(v);
                     track.potential_level +=1;
                 } else if v == 'l' && track.is_legacy {
                     track.potential_level +=1;
@@ -240,6 +299,7 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             2 => {
                 if v == 't' { // htt, &lt
+                    track.content.push(v);
                     track.potential_level +=1;
                 } else {
                     track.reset();
@@ -247,6 +307,7 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             3 => {
                 if v == 'p'{ // http, &lt;
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else if v == ';' && track.is_legacy {
                     track.potential_level +=1;
@@ -256,10 +317,13 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             4 => {
                 if v == ':' { // http:, https, &lt;h
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else if v == 'h' && track.is_legacy {
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else if v == 's' {
+                    track.content.push(v);
                     // do nothing ;P
                     // i know that this will make httpsssssss://... works but i don't care no one does that
                 } else {
@@ -268,8 +332,10 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             5 => {
                 if v == '/' { // http(s):/, &lt;ht
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else if v == 't' && track.is_legacy {
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else {
                     track.reset();
@@ -277,8 +343,10 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             6 => {
                 if v == '/' { // http(s)://, &lt;htt
+                    track.content.push(v);
                     track.confirm_link = true;
                 } else if v == 't' && track.is_legacy {
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else {
                     track.reset();
@@ -286,6 +354,7 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             7 => {
                 if v == 'p' && track.is_legacy { // &lt;http
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else {
                     track.reset();
@@ -293,6 +362,7 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             8 => {
                 if v == ':' && track.is_legacy { // &lt;https, &lt;http:
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else if v == 's' && track.is_legacy {
                     // do nothing again :PP
@@ -302,6 +372,7 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             9 => {
                 if v == '/' && track.is_legacy { // &lt;http:/
+                    track.content.push(v);
                     track.potential_level += 1;
                 } else {
                     track.reset();
@@ -309,7 +380,14 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             10 => {
                 if v == '/' && track.is_legacy { // &lt;http://
+                    track.content.push(v);
                     track.confirm_link = true;
+                    track.potential_level = 0;
+                    cache_word.remove(track.first_char_index);
+                    cache_word.remove(track.first_char_index);
+                    cache_word.remove(track.first_char_index);
+                    cache_word.remove(track.first_char_index);
+                    *i -= 4;
                 } else {
                     track.reset();
                 }
@@ -465,7 +543,13 @@ fn html_escape(input: &str) -> String {
     input.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;").replace("\t", "    ")
 }
 
-fn flush(current_action: &mut HtmlAction, cache_word: &mut String, result: &mut String, ast_track: &mut Asterisk, i: &mut usize) {
+fn flush(current_action: &mut HtmlAction, cache_word: &mut String, result: &mut String, ast_track: &mut Asterisk, i: &mut usize, link_track: &mut Link, c_track: &mut CommonLink) {
+    if c_track.confirm_link && !c_track.is_legacy {
+            *cache_word = cache_word.chars().take(c_track.first_char_index).collect::<String>();
+            cache_word.push_str(c_track.inner_html(i).as_str());
+            c_track.reset();
+    }
+
     match current_action {
         HtmlAction::Header(h) => {
             result.push_str(format!("<h{}>{}</h{}>",h,cache_word,h).as_str());
@@ -477,8 +561,11 @@ fn flush(current_action: &mut HtmlAction, cache_word: &mut String, result: &mut 
     }
     *current_action = HtmlAction::Paragraph;
     ast_track.reset();
+    link_track.reset();
     cache_word.clear();
     *i = 0;
+
+
 }
 //########################################################################
 //########################################################################
@@ -498,18 +585,16 @@ pub fn compile(input: &str) -> Result<String, String> {
     for v in html_escape(input).chars() {
         if v == '\r' {continue;}
         if v == '\n' {
-            flush(&mut current_action, &mut cache_word, &mut result, &mut ast_track, &mut i);
+            flush(&mut current_action, &mut cache_word, &mut result, &mut ast_track, &mut i, &mut link_track, &mut common_link_track);
         } else {
             let mut do_push = true;
             if cache_word.chars().last().unwrap_or(' ') != '\\' {
+                common_link_handler(&mut i, v, &mut cache_word, &mut common_link_track, &mut do_push);
                 if ast_track.first_count == 0 {
                     link_handler(&mut i, v, &mut cache_word, &mut link_track, &mut do_push);
                 }
                 if !link_track.exist {
-                    println!("okay");
                     asterisk_handler(&mut i, v, &mut cache_word, &mut ast_track, &mut do_push);
-                } else {
-                    println!("no, {}", link_track.action);
                 }
                 
             } else {
@@ -535,7 +620,7 @@ pub fn compile(input: &str) -> Result<String, String> {
         i += 1;
     }
     if cache_word.as_str() != "" {
-        flush(&mut current_action, &mut cache_word, &mut result, &mut ast_track, &mut i);
+        flush(&mut current_action, &mut cache_word, &mut result, &mut ast_track, &mut i, &mut link_track, &mut common_link_track);
     }
     Ok(result)
 }

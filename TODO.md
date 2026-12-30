@@ -1,3 +1,4 @@
 - [x] add [**bold**]() support
+- [x] add common link support
 - [ ] add ~~strike~~ support
-- [ ] add common link support
+- [ ] add ` support

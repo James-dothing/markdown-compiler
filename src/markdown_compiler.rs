@@ -484,7 +484,7 @@ fn flush(current_action: &mut HtmlAction, cache_word: &mut String, result: &mut 
 //########################################################################
 //########################################################################
 
-pub fn convert_inner_html(input: &str) -> Result<String, String> {
+pub fn compile(input: &str) -> Result<String, String> {
     let mut result = String::new();
     let mut cache_word = String::new();
     let mut current_action: HtmlAction = HtmlAction::Paragraph; //default

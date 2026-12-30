@@ -26,6 +26,6 @@ fn print_byte_ascii(input:&str) {
 }
 fn main() {
     let input = std::fs::read_to_string("test.md").expect("brochaco");
-    println!("{}", markdown_compiler::convert_inner_html(input.as_str()).expect("brochaco2"));
+    println!("{}", markdown_compiler::compile(input.as_str()).expect("brochaco2"));
     //print_byte_ascii(input.as_str());
 }

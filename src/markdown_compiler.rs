@@ -299,7 +299,9 @@ fn common_link_handler(i: &mut usize, v: char, cache_word: &mut String, track: &
             },
             2 => {
                 if v == 't' { // htt, &lt
-                    track.content.push(v);
+                    if !track.is_legacy {
+                        track.content.push(v);
+                    }
                     track.potential_level +=1;
                 } else {
                     track.reset();
